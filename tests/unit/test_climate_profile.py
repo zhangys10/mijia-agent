@@ -19,44 +19,35 @@ def settings():
     )
 
 
-def observation(index: int, *, mode: str = "cool", excluded: bool = False):
-    captured = datetime(2026, 1, 1, 8, tzinfo=timezone.utc) + timedelta(days=index)
+def compact_cell(*, actuator: str = "b", manual_count: int = 0, history_count: int = 0, mode: str | None = "cool", target: float = 24.0, conflicting_mode: bool = False):
+    start = datetime(2026, 1, 1, 8, tzinfo=timezone.utc)
+    def evidence(count: int, manual: bool):
+        if not count:
+            return None
+        modes = [] if mode is None else ([[mode, float(count)]] if not conflicting_mode else [["cool", 3.0], ["heat", 3.0]])
+        mode_counts = [] if mode is None else ([[mode, count]] if not conflicting_mode else [["cool", 3], ["heat", 3]])
+        return {
+            "count": count,
+            "dates": [(start + timedelta(days=index)).date().isoformat() for index in range(min(count, 4))],
+            "from": start.isoformat(),
+            "to": (start + timedelta(days=max(0, count - 1))).isoformat(),
+            "targets": [[target, float(count) * (4.0 if manual else 1.0)]],
+            "modes": modes,
+            "modeCounts": mode_counts,
+        }
     return {
-        "observationRef": f"obs_{index:024x}",
         "roomRef": "room_" + "a" * 24,
-        "actuatorRef": "actuator_" + "b" * 24,
-        "ambientTemperature": 25.0,
-        "targetTemperature": 23.0 + index % 2,
-        "mode": mode,
-        "powerOn": True,
-        "capturedAt": captured.isoformat(),
-        "localHour": 8,
-        "dayOfWeek": captured.isoweekday(),
-        "source": "external_override",
-        "excluded": excluded,
-        "previous": {"targetTemperature": 25.0, "mode": "cool"},
-    }
-
-
-def history_point(index: int, *, mode: str = "cool", target: float = 24.0):
-    captured = datetime(2026, 1, 1, 8, tzinfo=timezone.utc) + timedelta(hours=index * 6)
-    return {
-        "sampleRef": f"sample_{index:024x}",
-        "roomRef": "room_" + "a" * 24,
-        "actuatorRef": "actuator_" + "b" * 24,
-        "ambientTemperature": 25.0,
-        "targetTemperature": target,
-        "mode": mode,
-        "powerOn": True,
-        "capturedAt": captured.isoformat(),
-        "localHour": 8,
-        "dayOfWeek": captured.isoweekday(),
+        "actuatorRef": "actuator_" + actuator * 24,
+        "timeWindow": "06-12",
+        "ambientBand": "24-28",
+        "manual": evidence(manual_count, True),
+        "history": evidence(history_count, False),
     }
 
 
 def test_derives_learned_cell_without_model_access():
     request = ClimateProfileRequest.model_validate(
-        {"timezone": "Asia/Shanghai", "observations": [observation(i) for i in range(6)]}
+        {"timezone": "Asia/Shanghai", "cells": [compact_cell(manual_count=6)]}
     )
     result = derive_climate_profile(request, now=datetime(2026, 2, 1, tzinfo=timezone.utc))
     learned = [cell for cell in result.rooms[0].cells if cell.status == "learned"]
@@ -67,10 +58,8 @@ def test_derives_learned_cell_without_model_access():
     assert learned[0].supportCount == 6
 
 
-def test_sparse_excluded_and_conflicting_modes_stay_unlearned_or_mode_less():
-    values = [observation(i, mode="cool" if i < 3 else "heat") for i in range(6)]
-    values.append(observation(9, excluded=True))
-    result = derive_climate_profile(ClimateProfileRequest.model_validate({"observations": values}))
+def test_conflicting_modes_stay_mode_less():
+    result = derive_climate_profile(ClimateProfileRequest.model_validate({"cells": [compact_cell(manual_count=6, conflicting_mode=True)]}))
     cell = next(cell for cell in result.rooms[0].cells if cell.supportCount)
     assert cell.status == "learned"
     assert cell.derivedMode is None
@@ -78,13 +67,8 @@ def test_sparse_excluded_and_conflicting_modes_stay_unlearned_or_mode_less():
 
 
 def test_shared_room_observations_are_separated_by_controller():
-    boiler = [observation(i, mode="heat") for i in range(6)]
-    thermostat = [
-        {**observation(i + 10, mode="auto"), "actuatorRef": "actuator_" + "c" * 24}
-        for i in range(6)
-    ]
     result = derive_climate_profile(
-        ClimateProfileRequest.model_validate({"observations": boiler + thermostat})
+        ClimateProfileRequest.model_validate({"cells": [compact_cell(manual_count=6, mode="heat"), compact_cell(actuator="c", manual_count=6, mode="auto")]})
     )
     assert len(result.rooms) == 2
     learned = {
@@ -96,36 +80,26 @@ def test_shared_room_observations_are_separated_by_controller():
 
 
 def test_setpoint_only_controller_learns_temperature_without_inventing_mode():
-    values = [
-        {
-            **observation(i),
-            "mode": None,
-            "previous": {"targetTemperature": 25.0, "mode": None},
-        }
-        for i in range(6)
-    ]
-    result = derive_climate_profile(ClimateProfileRequest.model_validate({"observations": values}))
+    result = derive_climate_profile(ClimateProfileRequest.model_validate({"cells": [compact_cell(manual_count=6, mode=None)]}))
     cell = next(cell for cell in result.rooms[0].cells if cell.status == "learned")
     assert cell.derivedTargetTemperature is not None
     assert cell.derivedMode is None
 
 
 def test_periodic_history_produces_provisional_temperature_and_ac_mode_suggestion():
-    points = [history_point(i, mode="cool", target=23.0 + i % 2) for i in range(4)]
     result = derive_climate_profile(
-        ClimateProfileRequest.model_validate({"observations": [], "historyPoints": points})
+        ClimateProfileRequest.model_validate({"cells": [compact_cell(history_count=4, mode="cool", target=23.0)]})
     )
     cell = next(cell for cell in result.rooms[0].cells if cell.status == "suggested")
-    assert cell.derivedTargetTemperature in {23.0, 24.0}
+    assert cell.derivedTargetTemperature == 23.0
     assert cell.derivedMode == "cool"
     assert cell.supportCount == 4
     assert cell.confidence < 0.7
 
 
 def test_periodic_history_accepts_valid_boiler_thermostat_values_above_40():
-    point = history_point(0, mode="heat", target=44.0)
     result = derive_climate_profile(
-        ClimateProfileRequest.model_validate({"observations": [], "historyPoints": [point]})
+        ClimateProfileRequest.model_validate({"cells": [compact_cell(history_count=1, mode="heat", target=44.0)]})
     )
     cell = next(cell for cell in result.rooms[0].cells if cell.status == "suggested")
     assert cell.derivedTargetTemperature == 44.0
@@ -136,7 +110,7 @@ def test_http_contract_rejects_identifiers_and_authenticates():
     config = settings()
     client = TestClient(create_app(config))
     assert (
-        client.post("/internal/v1/climate-profile/derive", json={"observations": []}).status_code
+        client.post("/internal/v1/climate-profile/derive", json={"cells": []}).status_code
         == 401
     )
     headers = {"Authorization": f"Bearer {config.internal_secret}"}
@@ -144,12 +118,12 @@ def test_http_contract_rejects_identifiers_and_authenticates():
         client.post(
             "/internal/v1/climate-profile/derive",
             headers=headers,
-            json={"observations": [], "homeId": "must-not-enter-python"},
+            json={"cells": [], "homeId": "must-not-enter-python"},
         ).status_code
         == 400
     )
     response = client.post(
-        "/internal/v1/climate-profile/derive", headers=headers, json={"observations": []}
+        "/internal/v1/climate-profile/derive", headers=headers, json={"cells": []}
     )
     assert response.status_code == 200
     assert response.json()["rooms"] == []
