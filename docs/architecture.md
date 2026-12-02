@@ -153,13 +153,15 @@ store need validation. No exactly-once hardware guarantee is claimed.
 
 Climate learning is a read-only sidecar. The authenticated Console owns Xiaomi reads,
 opaque sensor/actuator bindings, 90-day history, review state, and the
-`mijia-ai-climate-memory-v1` Blob namespace. The visible 3D page requests a sample every
-two minutes; the server batches explicit MIoT properties and accepts an external change
-only after two matching samples. Confirmed Console writes may be attributed only after
-matching readback. Python receives bounded observations containing only opaque room and
-observation references and deterministically derives four time windows by five ambient
-temperature bands. This route never invokes the Gateway and grants no device authority.
+`mijia-ai-climate-memory-v1` Blob namespace. An EdgeOne scheduled function samples once
+per day without sending history through the browser. Its seven-day Xiaomi binding is
+AES-GCM sealed in a separate Blob namespace and never enters Python. Confirmed Console
+writes may be attributed only after matching readback. Before Agent ingress, the Console
+reduces at most 80 recent evidence points into opaque time/ambient cells containing
+weighted target and mode statistics. Python deterministically derives the four-by-five
+matrix from that compact payload. This route never invokes the Gateway and grants no
+device authority.
 One room may map to multiple opaque controllers from anywhere in the home, and one shared
 controller may be mapped to multiple rooms. Derivation separates each room/controller pair.
-Periodic unchanged device-state points remain Console-owned history and are not derivation
-evidence; only accepted manual-change observations cross the Agent adapter.
+Periodic unchanged device-state points remain Console-owned raw history; only their
+bounded sufficient statistics and compacted manual evidence cross the Agent adapter.

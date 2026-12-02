@@ -26,11 +26,11 @@ function fixture() {
   return { context, state, history };
 }
 
-test("climate profile adapter forwards only identifier-free bounded observations", async t => {
+test("climate profile adapter forwards only bounded compact evidence", async t => {
   const { context } = fixture();
   context.conversation_id = undefined;
   context.store = undefined;
-  context.request.body = { timezone: "Asia/Shanghai", observations: [], historyPoints: [] };
+  context.request.body = { timezone: "Asia/Shanghai", cells: [] };
   t.mock.method(globalThis, "fetch", async (url, options) => {
     assert.match(String(url), /internal\/v1\/climate-profile\/derive$/);
     assert.equal(options.headers.Authorization, `Bearer ${context.env.AI_PYTHON_INTERNAL_SECRET}`);
@@ -38,7 +38,7 @@ test("climate profile adapter forwards only identifier-free bounded observations
     return Response.json({ version: "1", revision: `climate_${"a".repeat(24)}`, generatedAt: new Date().toISOString(), rooms: [] });
   });
   assert.equal((await deriveClimateProfile(context)).status, 200);
-  context.request.body = { homeId: "private-home", observations: [] };
+  context.request.body = { homeId: "private-home", cells: [] };
   assert.equal((await deriveClimateProfile(context)).status, 400);
 });
 

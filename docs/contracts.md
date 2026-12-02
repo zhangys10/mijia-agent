@@ -227,11 +227,11 @@ contract; Python is not a public endpoint.
 ## Climate profile derivation
 
 `POST /internal/v1/climate-profile/derive` is internal-Bearer authenticated, limited to
-64 KiB, and rejects unknown fields and identifiers. Each accepted observation has opaque
-observation and room references, temperatures, mode, local-time context, source, exclusion
-state, and previous configuration. A bounded `historyPoints` array carries periodic status
-samples with opaque sample/room/controller references and the same environmental context.
-It returns 20 deterministic cells per observed room. Any evidence may produce a provisional
+64 KiB, and rejects unknown fields and private identifiers. The Console sends at most 80
+`cells`, keyed only by opaque room/controller references, time window and ambient band.
+Each optional manual/history summary contains counts, distinct dates, contributing bounds,
+and aggregated target/mode weights; raw samples and observations do not cross the adapter.
+It returns 20 deterministic cells per observed room/controller pair. Any evidence may produce a provisional
 `suggested` target/mode; a `learned` cell still needs six accepted manual observations
 across three dates, and its mode needs three unambiguous manual votes. Manual evidence is
 weighted above periodic history. The adapter rejects home, principal, DID, device, and

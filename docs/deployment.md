@@ -116,7 +116,10 @@ is promised. Principal rotation changes user IDs and requires an explicit quota/
 ## Climate profile deployment
 
 The Console uses Blob store `mijia-ai-climate-memory-v1` (override with
-`AI_CLIMATE_MEMORY_STORE`) plus the existing Agent URL and internal secret. Deploy Console
-and Agent routes together; otherwise observations remain retryable and derivation is shown
-as pending. Phase 1 has no climate execution flag. Follow
+`AI_CLIMATE_MEMORY_STORE`) and encrypted scheduled-session store
+`mijia-xiaomi-scheduled-sessions-v1` (override with
+`AI_XIAOMI_SCHEDULED_SESSION_STORE`) plus the existing Agent URL and internal secret.
+The Console schedule runs once daily at 02:00 Asia/Shanghai; users must sign in again after
+the seven-day Xiaomi binding expires. Deploy Console and Agent routes together because the
+derivation request now uses the compact `cells` contract. Phase 1 has no climate execution flag. Follow
 `docs/climate-profile-phase-1-validation.md` before enabling sampling.
